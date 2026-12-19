@@ -17,8 +17,8 @@
 
       <section class="notice" aria-label="Before you begin">
         <h2>Before you begin</h2>
-        <p>Your recordings stay on this device until you download them. Choose a quiet, professional setting, test your camera and microphone, and plan to upload the final ZIP file to Canvas. Career Services also provides a quiet, professional recording room with the needed technology.</p>
-        <p><strong>Important:</strong> Keep this browser tab open until you have downloaded your file. Refreshing or closing the tab deletes unsaved recordings.</p>
+        <p>Your recordings remain on this device; the website does not upload them. Choose a quiet, professional setting, test your camera and microphone, and plan to upload the final ZIP file to Canvas. Career Services also provides a quiet, professional recording room with the needed technology.</p>
+        <p><strong>Important:</strong> Keep this browser tab open until you have downloaded your file. Kept answers are saved locally when browser storage is available. Unkept recordings may be lost. On shared computers, clear saved recordings after confirming your Canvas submission.</p>
       </section>
 
       <section class="progress-area" aria-label="Interview progress">
@@ -44,7 +44,7 @@
           </section>
         </div>
 
-        <div class="timer" aria-live="polite"><span id="timer">0:00</span><span> / 5:00</span></div>
+        <div class="timer"><span id="timer">0:00</span><span> / 5:00</span></div>
         <p id="statusMessage" class="status" aria-live="polite">Ready when you are.</p>
 
         <div class="controls">
@@ -61,12 +61,16 @@
         <h2>Your interview is ready to download.</h2>
         <p>Download one ZIP file containing all ten videos, then upload that ZIP file to Canvas. The file names include the question numbers so your responses stay in order.</p>
         <button id="downloadButton" class="button primary">Download interview ZIP</button>
+        <label for="reviewQuestion">Choose an answer to review or download</label>
+        <select id="reviewQuestion"><option value="1">Question 1</option><option value="2">Question 2</option><option value="3">Question 3</option><option value="4">Question 4</option><option value="5">Question 5</option><option value="6">Question 6</option><option value="7">Question 7</option><option value="8">Question 8</option><option value="9">Question 9</option><option value="10">Question 10</option></select>
+        <button id="downloadAnswer" class="button secondary">Download selected video</button>
+        <button id="clearInterview" class="button secondary">Clear saved interview</button>
         <button id="reviewButton" class="button secondary">Review an answer</button>
         <p id="downloadStatus" class="status" aria-live="polite"></p>
       </section>
 
       <footer>
-        <p>This practice tool does not upload, store, or share your videos.</p>
+        <p>This tool does not upload or share your videos. Kept answers may remain in local browser storage until cleared.</p>
       </footer>
     </main>
     <script src="app.js"></script>
