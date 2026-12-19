@@ -162,6 +162,7 @@ function showPlayback(blob) {
     currentUrl = URL.createObjectURL(blob);
     ui.playbackVideo.src = currentUrl;
     ui.recordingMessage.textContent = "Watch your answer, then keep it or re-record.";
+    ui.playbackVideo.onloadedmetadata=()=>{ui.recordingMessage.textContent=`Recorded video: ${ui.playbackVideo.videoWidth} × ${ui.playbackVideo.videoHeight}. Watch your answer, then keep it or re-record.`;};
   } else {
     ui.playbackVideo.removeAttribute("src");
     ui.playbackVideo.load();
@@ -197,7 +198,8 @@ async function enableCamera() {
     ui.enable.textContent = "Camera enabled";
     ui.enable.disabled = true;
     ui.start.disabled = false;
-    ui.cameraMessage.textContent = "Camera and microphone are ready.";
+    const settings=stream.getVideoTracks()[0].getSettings();
+    ui.cameraMessage.textContent = `Camera and microphone are ready. Capture: ${settings.width || "?"} × ${settings.height || "?"}${test480 ? " (480p test)" : ""}.`;
     setStatus("Camera ready. Start recording when you are prepared.");
   } catch (error) {
     stopMeter();
