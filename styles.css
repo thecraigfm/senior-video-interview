@@ -52,3 +52,20 @@ video { display: block; width: 100%; min-height: 220px; max-height: 370px; borde
 .finish-card h2 { margin-bottom: .65rem; }
 footer { padding: 2rem 0 .5rem; color: var(--muted); font-size: .9rem; text-align: center; }
 @media (max-width: 700px) { .shell { width: min(100% - 1.25rem, 1100px); padding-top: 1.5rem; } .video-grid { grid-template-columns: 1fr; } video { min-height: 190px; } }
+
+/* Review and recording status controls */
+.saved-review { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.65rem; padding:1rem; margin-bottom:1.5rem; background:var(--pale); border:1px solid var(--line); border-radius:10px; }
+.saved-review[hidden], .saved-review [hidden] { display:none !important; }
+.review-field { flex:1 1 280px; min-width:0; }
+.review-field label, .finish-card label { display:block; color:var(--navy); font-size:.85rem; font-weight:700; margin-bottom:.35rem; }
+select { display:block; width:100%; min-width:0; max-width:100%; border:1px solid #9db5c3; border-radius:8px; background:var(--white); color:var(--ink); font:inherit; padding:.75rem .85rem; }
+select:focus-visible { outline:3px solid #89c4e4; outline-offset:2px; }
+#continueInterview { background:var(--navy); color:var(--white); border-color:var(--navy); }
+.mic-monitor { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem .75rem; margin-top:.65rem; padding:.65rem .8rem; background:var(--pale); border-radius:8px; font-size:.82rem; color:var(--muted); }
+.mic-monitor label { font-weight:700; color:var(--navy); }
+.mic-monitor meter { flex:1 1 80px; min-width:65px; height:.8rem; }
+#micStatus { font-size:.8rem; }
+.finish-card select { margin-bottom:.75rem; }
+.finish-card .button { margin:0 .35rem .55rem 0; }
+@media(max-width:700px){ .saved-review .button { flex:1 1 auto; } .review-field { flex-basis:100%; } }
+@media(prefers-reduced-motion:reduce){ *, *::before, *::after { transition:none !important; } }
