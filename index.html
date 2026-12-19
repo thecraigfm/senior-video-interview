@@ -27,6 +27,12 @@
       </section>
 
       <section id="interviewCard" class="interview-card">
+        <div id="savedReview" hidden style="margin-bottom:1rem">
+          <label for="savedQuestion">Review a saved answer</label>
+          <select id="savedQuestion" style="max-width:100%"></select>
+          <button id="openSavedQuestion" class="button secondary">Review</button>
+          <button id="continueInterview" class="button secondary" hidden>Continue interview</button>
+        </div>
         <p id="questionNumber" class="question-number">Question 1</p>
         <h2 id="questionText" tabindex="-1">Tell me about yourself.</h2>
         <p class="time-note">You may record for up to 5 minutes. You can stop sooner.</p>
@@ -74,6 +80,6 @@
         <p>This tool does not upload or share your videos. Kept answers may remain in local browser storage until cleared.</p>
       </footer>
     </main>
-    <script src="app.js?v=20261219-3"></script>
+    <script src="app.js?v=20261219-4"></script>
   </body>
 </html>
