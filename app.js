@@ -37,10 +37,42 @@ let fileExtension = "webm";
 let hasDownloaded = false;
 let db, busy = false, recordingFailed = false;
 let audioContext, meterFrame;
-function startMeter(){
-  try { const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return; audioContext=new AC(); audioContext.resume().catch(()=>{}); const analyser=audioContext.createAnalyser(); analyser.fftSize=256; audioContext.createMediaStreamSource(stream).connect(analyser); const data=new Uint8Array(analyser.fftSize); const tick=()=>{analyser.getByteTimeDomainData(data); let sum=0; for(const v of data)sum+=((v-128)/128)**2; el("micMeter").value=Math.min(100,Math.sqrt(sum/data.length)*400); meterFrame=requestAnimationFrame(tick);}; tick(); }catch(e){}
+let meterSource, meterAnalyser;
+function prepareMeter(){
+  try {
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    audioContext=new AC();
+    audioContext.resume().catch(()=>{});
+  }catch(e){}
 }
-function stopMeter(){cancelAnimationFrame(meterFrame); audioContext?.close().catch(()=>{});audioContext=undefined;el("micMeter").value=0;}
+function startMeter(){
+  const meter=el("micMeter"), status=el("micStatus");
+  try {
+    if(!audioContext)prepareMeter();
+    if(!audioContext)throw Error("Audio meter unsupported");
+    meterAnalyser=audioContext.createAnalyser();meterAnalyser.fftSize=1024;
+    meterSource=audioContext.createMediaStreamSource(stream);
+    meterSource.connect(meterAnalyser);
+    const data=new Float32Array(meterAnalyser.fftSize);
+    let peak=0;
+    const tick=()=>{
+      meterAnalyser.getFloatTimeDomainData(data);
+      let sum=0;for(const v of data)sum+=v*v;
+      const rms=Math.sqrt(sum/data.length);
+      peak=Math.max(peak*.85,Math.min(100,Math.max(0,(20*Math.log10(Math.max(rms,1e-8))+65)*2)));
+      meter.value=peak;
+      status.textContent=audioContext.state!=="running"?"Meter unavailable; verify audio in playback.":peak>8?"Sound detected":"Listening...";
+      meterFrame=requestAnimationFrame(tick);
+    };
+    audioContext.resume().catch(()=>{});tick();
+  }catch(e){status.textContent="Meter unavailable; verify audio in playback.";}
+}
+function stopMeter(){
+  cancelAnimationFrame(meterFrame);meterSource?.disconnect();meterAnalyser?.disconnect();
+  audioContext?.close().catch(()=>{});audioContext=undefined;meterSource=undefined;meterAnalyser=undefined;
+  el("micMeter").value=0;el("micStatus").textContent="Microphone off";
+}
 const storageKey = "senior-video-interview-v2";
 function openStorage() {
   return new Promise((resolve,reject)=>{
@@ -77,7 +109,7 @@ async function restore(){
   try {
     db=await openStorage();
     const saved=await storage("readonly",store=>store.get("session"));
-    if(saved) answers=new Map(saved.filter(([i,a])=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length&&a.blob?.size));
+    if(saved) answers=new Map(saved.filter(([i,a])=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length&&(a.blob?.size||a.bytes?.byteLength)).map(([i,a])=>[i,{fileName:a.fileName,blob:a.blob||new Blob([a.bytes],{type:a.type})}]));
   } catch(e){db=undefined;}
   busy=false; ui.enable.disabled=false;
   if(answers.size===QUESTIONS.length){finish();return;}
@@ -87,8 +119,12 @@ async function restore(){
 }
 async function persist(){
   if(!db) return false;
-  try {await storage("readwrite",store=>store.put([...answers],"session"));return true;}
-  catch(e){return false;}
+  try {
+    const records=await Promise.all([...answers].map(async ([i,a])=>[i,{fileName:a.fileName,type:a.blob.type,bytes:await a.blob.arrayBuffer()}]));
+    await storage("readwrite",store=>store.put(records,"session"));
+    const check=await storage("readonly",store=>store.get("session"));
+    return Array.isArray(check)&&check.length===records.length&&check.every(([i,a])=>a.bytes?.byteLength===answers.get(i)?.blob.size);
+  }catch(e){console.warn("Recovery storage failed",e);return false;}
 }
 
 
@@ -144,6 +180,7 @@ async function enableCamera() {
     setStatus("This browser does not support in-browser video recording. Please use a current version of Chrome, Edge, Firefox, or Safari.");
     return;
   }
+  prepareMeter();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
     ui.liveVideo.srcObject = stream;
@@ -159,6 +196,7 @@ async function enableCamera() {
     ui.cameraMessage.textContent = "Camera and microphone are ready.";
     setStatus("Camera ready. Start recording when you are prepared.");
   } catch (error) {
+    stopMeter();
     ui.enable.disabled=false;
     setStatus("Camera or microphone access was not granted. Check your browser permissions and try again.");
   }
@@ -246,6 +284,7 @@ async function keepAnswer() {
   if(answers.size===QUESTIONS.length){finish();if(!saved)ui.downloadStatus.textContent="Recovery storage unavailable. Download before closing this tab.";return;}
   current=QUESTIONS.findIndex((_,i)=>!answers.has(i));updateQuestion();ui.questionText.focus();
   if(!saved)setStatus("Answer kept in this tab only. Recovery storage unavailable; do not refresh or close.");
+  else setStatus("Answer saved to browser storage and verified. You may continue.");
 }
 
 // Minimal ZIP writer using uncompressed entries. This avoids uploading videos or depending on an external service.
