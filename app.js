@@ -14,7 +14,6 @@ const QUESTIONS = [
 ];
 
 const MAX_SECONDS = 5 * 60;
-const test480 = new URLSearchParams(location.search).get('quality') === '480';
 const el = (id) => document.getElementById(id);
 const ui = {
   interviewCard: el("interviewCard"), finishCard: el("finishCard"), questionNumber: el("questionNumber"),
@@ -74,7 +73,7 @@ function stopMeter(){
   audioContext?.close().catch(()=>{});audioContext=undefined;meterSource=undefined;meterAnalyser=undefined;
   el("micMeter").value=0;el("micStatus").textContent="Microphone off";
 }
-const storageKey = test480 ? "senior-video-interview-test480" : "senior-video-interview-v2";
+const storageKey = "senior-video-interview-v2";
 function openStorage() {
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open(storageKey,1);
@@ -162,7 +161,6 @@ function showPlayback(blob) {
     currentUrl = URL.createObjectURL(blob);
     ui.playbackVideo.src = currentUrl;
     ui.recordingMessage.textContent = "Watch your answer, then keep it or re-record.";
-    ui.playbackVideo.onloadedmetadata=()=>{ui.recordingMessage.textContent=`Recorded video: ${ui.playbackVideo.videoWidth} × ${ui.playbackVideo.videoHeight}. Watch your answer, then keep it or re-record.`;};
   } else {
     ui.playbackVideo.removeAttribute("src");
     ui.playbackVideo.load();
@@ -187,19 +185,7 @@ async function enableCamera() {
   }
   prepareMeter();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: test480 ? 854 : 1280, ...(test480 ? {max:854} : {}) }, height: { ideal: test480 ? 480 : 720, ...(test480 ? {max:480} : {}) } }, audio: true });
-    if(test480){
-      const track=stream.getVideoTracks()[0];
-      try{
-        await track.applyConstraints({width:{ideal:854,max:854},height:{ideal:480,max:480}});
-        const actual=track.getSettings();
-        if(!actual.height || actual.height>480 || !actual.width || actual.width>854)throw Error("Resolution not confirmed");
-      }catch(error){
-        releaseCamera();
-        setStatus("480p test could not enforce the requested resolution on this camera. No recording was started.");
-        return;
-      }
-    }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
     ui.liveVideo.srcObject = stream;
     startMeter();
     stream.getTracks().forEach(track=>track.addEventListener("ended",()=>{
@@ -210,8 +196,7 @@ async function enableCamera() {
     ui.enable.textContent = "Camera enabled";
     ui.enable.disabled = true;
     ui.start.disabled = false;
-    const settings=stream.getVideoTracks()[0].getSettings();
-    ui.cameraMessage.textContent = `Camera and microphone are ready. Capture: ${settings.width || "?"} × ${settings.height || "?"}${test480 ? " (480p test)" : ""}.`;
+    ui.cameraMessage.textContent = "Camera and microphone are ready.";
     setStatus("Camera ready. Start recording when you are prepared.");
   } catch (error) {
     stopMeter();
@@ -228,7 +213,6 @@ function updateTimer() {
 
 function startRecording() {
   if (!stream || busy || recorder?.state === "recording") return;
-  if(test480 && !(stream.getVideoTracks()[0].getSettings().height<=480)){setStatus("480p capture not confirmed. Enable the camera again.");return;}
   recordingFailed=false;
   if (currentUrl) URL.revokeObjectURL(currentUrl);
   currentUrl = undefined;
@@ -237,7 +221,7 @@ function startRecording() {
   ui.playbackVideo.load();
   chunks = [];
   const mimeType = chooseMimeType();
-  const options = mimeType ? { mimeType, videoBitsPerSecond: test480 ? 650000 : 1100000, audioBitsPerSecond: 64000 } : undefined;
+  const options = mimeType ? { mimeType, videoBitsPerSecond: 1100000, audioBitsPerSecond: 64000 } : undefined;
   try {
     recorder = new MediaRecorder(stream, options);
   } catch (_) {
@@ -403,5 +387,4 @@ el("downloadAnswer").addEventListener("click",()=>{
 });
 
 window.addEventListener("beforeunload", (event) => { if (answers.size > 0 && !hasDownloaded) { event.preventDefault(); event.returnValue = ""; } });
-if(test480){const note=document.createElement("p");note.className="eyebrow";note.textContent="480p quality test · separate test session";document.querySelector("header").append(note);}
 restore();
