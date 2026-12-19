@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#173f5f" />
     <title>Video Interview Practice</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=5" />
   </head>
   <body>
     <main class="shell">
@@ -27,9 +27,9 @@
       </section>
 
       <section id="interviewCard" class="interview-card">
-        <div id="savedReview" hidden style="margin-bottom:1rem">
-          <label for="savedQuestion">Review a saved answer</label>
-          <select id="savedQuestion" style="max-width:100%"></select>
+        <div id="savedReview" class="saved-review" hidden>
+          <div class="review-field"><label for="savedQuestion">Review a saved answer</label>
+          <select id="savedQuestion"></select></div>
           <button id="openSavedQuestion" class="button secondary">Review</button>
           <button id="continueInterview" class="button secondary" hidden>Continue interview</button>
         </div>
@@ -41,7 +41,7 @@
           <section class="video-panel">
             <h3>Camera preview</h3>
             <video id="liveVideo" autoplay muted playsinline></video>
-            <label for="micMeter">Microphone activity</label> <meter id="micMeter" min="0" max="100" value="0"></meter> <span id="micStatus">Microphone off</span>
+            <div class="mic-monitor"><label for="micMeter">Microphone activity</label><meter id="micMeter" min="0" max="100" value="0"></meter><span id="micStatus">Microphone off</span></div>
             <p id="cameraMessage" class="video-status">Select “Enable camera” to begin.</p>
           </section>
           <section class="video-panel">
