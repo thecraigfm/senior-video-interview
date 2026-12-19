@@ -35,6 +35,62 @@ let startedAt;
 let answers = new Map();
 let fileExtension = "webm";
 let hasDownloaded = false;
+let db, busy = false, recordingFailed = false;
+let audioContext, meterFrame;
+function startMeter(){
+  try { const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return; audioContext=new AC(); audioContext.resume().catch(()=>{}); const analyser=audioContext.createAnalyser(); analyser.fftSize=256; audioContext.createMediaStreamSource(stream).connect(analyser); const data=new Uint8Array(analyser.fftSize); const tick=()=>{analyser.getByteTimeDomainData(data); let sum=0; for(const v of data)sum+=((v-128)/128)**2; el("micMeter").value=Math.min(100,Math.sqrt(sum/data.length)*400); meterFrame=requestAnimationFrame(tick);}; tick(); }catch(e){}
+}
+function stopMeter(){cancelAnimationFrame(meterFrame); audioContext?.close().catch(()=>{});audioContext=undefined;el("micMeter").value=0;}
+const storageKey = "senior-video-interview-v2";
+function openStorage() {
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(storageKey,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore("answers");
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+    req.onblocked=()=>reject(new Error("Storage blocked"));
+  });
+}
+function storage(mode, action) {
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction("answers",mode);
+    const req=action(tx.objectStore("answers"));
+    tx.oncomplete=()=>resolve(req.result);
+    tx.onabort=tx.onerror=()=>reject(tx.error || new Error("Storage failed"));
+  });
+}
+function releaseCamera(){
+  stopMeter();
+  stream?.getTracks().forEach(t=>t.stop());
+  stream=undefined; ui.liveVideo.srcObject=null;
+  ui.enable.disabled=false; ui.enable.textContent="Enable camera";
+  ui.start.disabled=true; ui.cameraMessage.textContent="Camera and microphone off.";
+}
+function finish(){
+  releaseCamera(); ui.interviewCard.hidden=true; ui.finishCard.hidden=false;
+  ui.progressText.textContent="Interview complete"; ui.progressBar.style.width="100%";
+  ui.savedCount.textContent=answers.size+" saved"; ui.playbackVideo.pause();
+  ui.download.focus();
+}
+async function restore(){
+  busy=true; ui.enable.disabled=true;
+  try {
+    db=await openStorage();
+    const saved=await storage("readonly",store=>store.get("session"));
+    if(saved) answers=new Map(saved.filter(([i,a])=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length&&a.blob?.size));
+  } catch(e){db=undefined;}
+  busy=false; ui.enable.disabled=false;
+  if(answers.size===QUESTIONS.length){finish();return;}
+  current=QUESTIONS.findIndex((_,i)=>!answers.has(i)); updateQuestion();
+  if(!db) setStatus("Recovery storage unavailable. Keep this tab open until you download your interview.");
+  else if(answers.size) setStatus("Saved answers restored. Continue your interview.");
+}
+async function persist(){
+  if(!db) return false;
+  try {await storage("readwrite",store=>store.put([...answers],"session"));return true;}
+  catch(e){return false;}
+}
+
 
 function formatTime(totalSeconds) {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
@@ -53,7 +109,7 @@ function updateQuestion() {
   showPlayback(answer?.blob);
   ui.keep.disabled = !currentBlob && !answer;
   ui.rerecord.disabled = !currentBlob && !answer;
-  ui.start.disabled = !stream;
+  ui.start.disabled = !stream || busy;
   ui.stop.disabled = true;
   setStatus(answer ? "This answer has been saved. You may re-record it if you prefer." : "Ready when you are.");
 }
@@ -81,19 +137,29 @@ function chooseMimeType() {
 }
 
 async function enableCamera() {
+  if(busy || stream)return;
+  ui.enable.disabled=true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    ui.enable.disabled=false;
     setStatus("This browser does not support in-browser video recording. Please use a current version of Chrome, Edge, Firefox, or Safari.");
     return;
   }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
     ui.liveVideo.srcObject = stream;
+    startMeter();
+    stream.getTracks().forEach(track=>track.addEventListener("ended",()=>{
+      recordingFailed=true;
+      if(recorder?.state==="recording")stopRecording();
+      releaseCamera();setStatus("Camera or microphone disconnected. Enable it again to continue.");
+    }));
     ui.enable.textContent = "Camera enabled";
     ui.enable.disabled = true;
     ui.start.disabled = false;
     ui.cameraMessage.textContent = "Camera and microphone are ready.";
     setStatus("Camera ready. Start recording when you are prepared.");
   } catch (error) {
+    ui.enable.disabled=false;
     setStatus("Camera or microphone access was not granted. Check your browser permissions and try again.");
   }
 }
@@ -105,7 +171,8 @@ function updateTimer() {
 }
 
 function startRecording() {
-  if (!stream) return;
+  if (!stream || busy || recorder?.state === "recording") return;
+  recordingFailed=false;
   if (currentUrl) URL.revokeObjectURL(currentUrl);
   currentUrl = undefined;
   currentBlob = undefined;
@@ -117,10 +184,13 @@ function startRecording() {
   try {
     recorder = new MediaRecorder(stream, options);
   } catch (_) {
-    recorder = new MediaRecorder(stream);
+    try { recorder = new MediaRecorder(stream); } catch(e) { setStatus("Recording could not start. Try another browser or enable the camera again."); return; }
   }
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+  recorder.onerror = () => { recordingFailed=true; setStatus("Recording failed. Please try again."); };
   recorder.onstop = () => {
+    clearInterval(timerId); busy=false;
+    if(recordingFailed || !chunks.length){showPlayback(answers.get(current)?.blob); ui.start.disabled=!stream; ui.stop.disabled=true; ui.keep.disabled=!currentBlob; ui.rerecord.disabled=!currentBlob; setStatus("Recording failed or was empty. Your previous saved answer is unchanged."); return;}
     currentBlob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
     showPlayback(currentBlob);
     ui.start.disabled = false;
@@ -129,7 +199,7 @@ function startRecording() {
     ui.keep.disabled = false;
     setStatus("Recording complete. Watch it, then keep it or re-record it.");
   };
-  recorder.start(1000);
+  try { recorder.start(1000); } catch(e) {setStatus("Recording could not start. Try enabling your camera again.");return;}
   startedAt = Date.now();
   timerId = window.setInterval(updateTimer, 250);
   ui.start.disabled = true;
@@ -144,12 +214,13 @@ function stopRecording(hitLimit = false) {
   if (recorder?.state !== "recording") return;
   window.clearInterval(timerId);
   ui.timer.textContent = formatTime(hitLimit ? MAX_SECONDS : Math.floor((Date.now() - startedAt) / 1000));
+  busy=true; ui.stop.disabled=true;
   recorder.stop();
   if (hitLimit) setStatus("The 5-minute limit was reached. Preparing your recording for review…");
 }
 
 function rerecord() {
-  answers.delete(current);
+  // Retain the accepted answer until a replacement is kept.
   hasDownloaded = false;
   currentBlob = undefined;
   showPlayback();
@@ -157,30 +228,24 @@ function rerecord() {
   ui.keep.disabled = true;
   ui.start.disabled = !stream;
   ui.savedCount.textContent = `${answers.size} saved`;
-  setStatus("Your previous attempt for this question was discarded. Record again when ready.");
+  setStatus("Record again when ready. Any previously saved answer is retained until you keep its replacement.");
 }
 
-function fileName(index) {
+function fileName(index, blob) {
+  const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("webm") ? "webm" : blob.type.includes("ogg") ? "ogv" : fileExtension;
   const slug = QUESTIONS[index].toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-  return `${String(index + 1).padStart(2, "0")}-${slug}.${fileExtension}`;
+  return `${String(index + 1).padStart(2, "0")}-${slug}.${extension}`;
 }
 
-function keepAnswer() {
-  if (!currentBlob) return;
-  answers.set(current, { blob: currentBlob, fileName: fileName(current) });
-  hasDownloaded = false;
-  if (current === QUESTIONS.length - 1) {
-    ui.interviewCard.hidden = true;
-    ui.finishCard.hidden = false;
-    ui.progressText.textContent = "Interview complete";
-    ui.progressBar.style.width = "100%";
-    ui.savedCount.textContent = "10 saved";
-    ui.playbackVideo.pause();
-    setStatus("");
-    return;
-  }
-  current += 1;
-  updateQuestion();
+async function keepAnswer() {
+  if (!currentBlob || busy) return;
+  busy=true; ui.keep.disabled=true; ui.start.disabled=true; ui.rerecord.disabled=true;
+  answers.set(current,{blob:currentBlob,fileName:fileName(current,currentBlob)});
+  hasDownloaded=false;
+  const saved=await persist(); busy=false;
+  if(answers.size===QUESTIONS.length){finish();if(!saved)ui.downloadStatus.textContent="Recovery storage unavailable. Download before closing this tab.";return;}
+  current=QUESTIONS.findIndex((_,i)=>!answers.has(i));updateQuestion();ui.questionText.focus();
+  if(!saved)setStatus("Answer kept in this tab only. Recovery storage unavailable; do not refresh or close.");
 }
 
 // Minimal ZIP writer using uncompressed entries. This avoids uploading videos or depending on an external service.
@@ -201,13 +266,20 @@ async function createZip(entries) {
   let offset = 0;
   for (const entry of entries) {
     const name = encoder.encode(entry.name);
-    const data = new Uint8Array(await entry.blob.arrayBuffer());
-    const crc = crc32(data);
-    const local = [u32(0x04034b50), u16(20), u16(0), u16(0), u16(now.time), u16(now.date), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0), name, data];
+    const data = entry.blob;
+    let c=0xffffffff;
+    for(let pos=0;pos<data.size;pos+=1048576){
+      const bytes=new Uint8Array(await data.slice(pos,pos+1048576).arrayBuffer());
+      for(const byte of bytes)c=(c>>>8)^crcTable[(c^byte)&255];
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    const crc=(c^0xffffffff)>>>0;
+    const local = [u32(0x04034b50), u16(20), u16(0), u16(0), u16(now.time), u16(now.date), u32(crc), u32(data.size), u32(data.size), u16(name.length), u16(0), name, data];
     localParts.push(...local);
-    const central = [u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(now.time), u16(now.date), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), name];
+    const central = [u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(now.time), u16(now.date), u32(crc), u32(data.size), u32(data.size), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), name];
     centralParts.push(...central);
-    offset += local.reduce((sum, part) => sum + part.length, 0);
+    offset += local.reduce((sum, part) => sum + (part.size ?? part.length), 0);
+    ui.downloadStatus.textContent="Preparing ZIP: "+localParts.filter(p=>p instanceof Blob).length+" of "+entries.length+" files";
   }
   const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
   const end = [u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32(centralSize), u32(offset), u16(0)];
@@ -227,7 +299,7 @@ async function downloadInterview() {
     link.href = url;
     link.download = "video-interview.zip";
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     ui.downloadStatus.textContent = "Download started. Confirm that video-interview.zip is saved before closing this page.";
     hasDownloaded = true;
   } catch (error) {
@@ -241,6 +313,22 @@ ui.stop.addEventListener("click", () => stopRecording(false));
 ui.rerecord.addEventListener("click", rerecord);
 ui.keep.addEventListener("click", keepAnswer);
 ui.download.addEventListener("click", downloadInterview);
-ui.review.addEventListener("click", () => { current = 0; ui.finishCard.hidden = true; ui.interviewCard.hidden = false; updateQuestion(); });
+ui.review.addEventListener("click", () => {
+  if(busy || ui.download.disabled)return;
+  const choice=Number(el("reviewQuestion").value)-1;
+  current=choice; ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();ui.questionText.focus();
+});
+el("clearInterview").addEventListener("click",async()=>{
+  if(busy || ui.download.disabled)return;
+  if(!confirm("Delete all saved recordings from this browser? Confirm your ZIP is saved first."))return;
+  try{if(db)await storage("readwrite",store=>store.delete("session"));}
+  catch(e){ui.downloadStatus.textContent="Could not clear browser storage. Try again.";return;}
+  answers.clear();showPlayback();hasDownloaded=false;current=0;ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();
+});
+el("downloadAnswer").addEventListener("click",()=>{
+  const answer=answers.get(Number(el("reviewQuestion").value)-1);if(!answer)return;
+  const url=URL.createObjectURL(answer.blob),link=document.createElement("a");link.href=url;link.download=answer.fileName;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+});
+
 window.addEventListener("beforeunload", (event) => { if (answers.size > 0 && !hasDownloaded) { event.preventDefault(); event.returnValue = ""; } });
-updateQuestion();
+restore();
