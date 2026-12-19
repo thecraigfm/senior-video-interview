@@ -36,6 +36,11 @@ let answers = new Map();
 let fileExtension = "webm";
 let hasDownloaded = false;
 let db, busy = false, recordingFailed = false;
+let audioContext, meterFrame;
+function startMeter(){
+  try { const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return; audioContext=new AC(); audioContext.resume().catch(()=>{}); const analyser=audioContext.createAnalyser(); analyser.fftSize=256; audioContext.createMediaStreamSource(stream).connect(analyser); const data=new Uint8Array(analyser.fftSize); const tick=()=>{analyser.getByteTimeDomainData(data); let sum=0; for(const v of data)sum+=((v-128)/128)**2; el("micMeter").value=Math.min(100,Math.sqrt(sum/data.length)*400); meterFrame=requestAnimationFrame(tick);}; tick(); }catch(e){}
+}
+function stopMeter(){cancelAnimationFrame(meterFrame); audioContext?.close().catch(()=>{});audioContext=undefined;el("micMeter").value=0;}
 const storageKey = "senior-video-interview-v2";
 function openStorage() {
   return new Promise((resolve,reject)=>{
@@ -55,6 +60,7 @@ function storage(mode, action) {
   });
 }
 function releaseCamera(){
+  stopMeter();
   stream?.getTracks().forEach(t=>t.stop());
   stream=undefined; ui.liveVideo.srcObject=null;
   ui.enable.disabled=false; ui.enable.textContent="Enable camera";
@@ -67,13 +73,13 @@ function finish(){
   ui.download.focus();
 }
 async function restore(){
-  ui.enable.disabled=true;
+  busy=true; ui.enable.disabled=true;
   try {
     db=await openStorage();
     const saved=await storage("readonly",store=>store.get("session"));
     if(saved) answers=new Map(saved.filter(([i,a])=>Number.isInteger(i)&&i>=0&&i<QUESTIONS.length&&a.blob?.size));
   } catch(e){db=undefined;}
-  ui.enable.disabled=false;
+  busy=false; ui.enable.disabled=false;
   if(answers.size===QUESTIONS.length){finish();return;}
   current=QUESTIONS.findIndex((_,i)=>!answers.has(i)); updateQuestion();
   if(!db) setStatus("Recovery storage unavailable. Keep this tab open until you download your interview.");
@@ -131,13 +137,17 @@ function chooseMimeType() {
 }
 
 async function enableCamera() {
+  if(busy || stream)return;
+  ui.enable.disabled=true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    ui.enable.disabled=false;
     setStatus("This browser does not support in-browser video recording. Please use a current version of Chrome, Edge, Firefox, or Safari.");
     return;
   }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
     ui.liveVideo.srcObject = stream;
+    startMeter();
     stream.getTracks().forEach(track=>track.addEventListener("ended",()=>{
       recordingFailed=true;
       if(recorder?.state==="recording")stopRecording();
@@ -149,6 +159,7 @@ async function enableCamera() {
     ui.cameraMessage.textContent = "Camera and microphone are ready.";
     setStatus("Camera ready. Start recording when you are prepared.");
   } catch (error) {
+    ui.enable.disabled=false;
     setStatus("Camera or microphone access was not granted. Check your browser permissions and try again.");
   }
 }
@@ -233,7 +244,7 @@ async function keepAnswer() {
   hasDownloaded=false;
   const saved=await persist(); busy=false;
   if(answers.size===QUESTIONS.length){finish();if(!saved)ui.downloadStatus.textContent="Recovery storage unavailable. Download before closing this tab.";return;}
-  current=QUESTIONS.findIndex((_,i)=>!answers.has(i));updateQuestion();
+  current=QUESTIONS.findIndex((_,i)=>!answers.has(i));updateQuestion();ui.questionText.focus();
   if(!saved)setStatus("Answer kept in this tab only. Recovery storage unavailable; do not refresh or close.");
 }
 
@@ -305,7 +316,7 @@ ui.download.addEventListener("click", downloadInterview);
 ui.review.addEventListener("click", () => {
   if(busy || ui.download.disabled)return;
   const choice=Number(el("reviewQuestion").value)-1;
-  current=choice; ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();
+  current=choice; ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();ui.questionText.focus();
 });
 el("clearInterview").addEventListener("click",async()=>{
   if(busy || ui.download.disabled)return;
