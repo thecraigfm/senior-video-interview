@@ -188,6 +188,18 @@ async function enableCamera() {
   prepareMeter();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: test480 ? 854 : 1280, ...(test480 ? {max:854} : {}) }, height: { ideal: test480 ? 480 : 720, ...(test480 ? {max:480} : {}) } }, audio: true });
+    if(test480){
+      const track=stream.getVideoTracks()[0];
+      try{
+        await track.applyConstraints({width:{ideal:854,max:854},height:{ideal:480,max:480}});
+        const actual=track.getSettings();
+        if(!actual.height || actual.height>480 || !actual.width || actual.width>854)throw Error("Resolution not confirmed");
+      }catch(error){
+        releaseCamera();
+        setStatus("480p test could not enforce the requested resolution on this camera. No recording was started.");
+        return;
+      }
+    }
     ui.liveVideo.srcObject = stream;
     startMeter();
     stream.getTracks().forEach(track=>track.addEventListener("ended",()=>{
@@ -216,6 +228,7 @@ function updateTimer() {
 
 function startRecording() {
   if (!stream || busy || recorder?.state === "recording") return;
+  if(test480 && !(stream.getVideoTracks()[0].getSettings().height<=480)){setStatus("480p capture not confirmed. Enable the camera again.");return;}
   recordingFailed=false;
   if (currentUrl) URL.revokeObjectURL(currentUrl);
   currentUrl = undefined;
