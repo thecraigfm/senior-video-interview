@@ -135,6 +135,9 @@ function formatTime(totalSeconds) {
 function setStatus(message) { ui.status.textContent = message; }
 
 function updateQuestion() {
+  const picker=el("savedQuestion");
+  if(picker){picker.replaceChildren(); for(const i of [...answers.keys()].sort((a,b)=>a-b)){const option=document.createElement("option");option.value=String(i);option.textContent=`Question ${i+1}: ${QUESTIONS[i]}`;picker.append(option);} el("savedReview").hidden=!answers.size;}
+  const back=el("continueInterview");if(back)back.hidden=!answers.has(current);
   const answer = answers.get(current);
   ui.questionNumber.textContent = `Question ${current + 1}`;
   ui.questionText.textContent = QUESTIONS[current];
@@ -346,6 +349,20 @@ async function downloadInterview() {
   } finally { ui.download.disabled = false; }
 }
 
+function canNavigate(){return !busy && recorder?.state!=="recording";}
+el("openSavedQuestion")?.addEventListener("click",()=>{
+  if(!canNavigate()){setStatus("Finish recording or saving before reviewing another answer.");return;}
+  const i=Number(el("savedQuestion").value);
+  if(!answers.has(i))return;
+  if(currentBlob && currentBlob!==answers.get(current)?.blob && !confirm("Discard the unkept recording and review a saved answer?"))return;
+  current=i;updateQuestion();ui.questionText.focus();
+});
+el("continueInterview")?.addEventListener("click",()=>{
+  if(!canNavigate())return;
+  if(currentBlob && currentBlob!==answers.get(current)?.blob && !confirm("Discard the unkept recording and continue?"))return;
+  if(answers.size===QUESTIONS.length){finish();return;}
+  current=QUESTIONS.findIndex((_,i)=>!answers.has(i));updateQuestion();ui.questionText.focus();
+});
 ui.enable.addEventListener("click", enableCamera);
 ui.start.addEventListener("click", startRecording);
 ui.stop.addEventListener("click", () => stopRecording(false));
