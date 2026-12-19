@@ -28,13 +28,14 @@
 
       <section id="interviewCard" class="interview-card">
         <p id="questionNumber" class="question-number">Question 1</p>
-        <h2 id="questionText">Tell me about yourself.</h2>
+        <h2 id="questionText" tabindex="-1">Tell me about yourself.</h2>
         <p class="time-note">You may record for up to 5 minutes. You can stop sooner.</p>
 
         <div class="video-grid">
           <section class="video-panel">
             <h3>Camera preview</h3>
             <video id="liveVideo" autoplay muted playsinline></video>
+            <label for="micMeter">Microphone activity</label> <meter id="micMeter" min="0" max="100" value="0"></meter>
             <p id="cameraMessage" class="video-status">Select “Enable camera” to begin.</p>
           </section>
           <section class="video-panel">
