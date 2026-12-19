@@ -288,7 +288,7 @@ async function downloadInterview() {
     link.href = url;
     link.download = "video-interview.zip";
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     ui.downloadStatus.textContent = "Download started. Confirm that video-interview.zip is saved before closing this page.";
     hasDownloaded = true;
   } catch (error) {
@@ -303,10 +303,12 @@ ui.rerecord.addEventListener("click", rerecord);
 ui.keep.addEventListener("click", keepAnswer);
 ui.download.addEventListener("click", downloadInterview);
 ui.review.addEventListener("click", () => {
+  if(busy || ui.download.disabled)return;
   const choice=Number(el("reviewQuestion").value)-1;
   current=choice; ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();
 });
 el("clearInterview").addEventListener("click",async()=>{
+  if(busy || ui.download.disabled)return;
   if(!confirm("Delete all saved recordings from this browser? Confirm your ZIP is saved first."))return;
   try{if(db)await storage("readwrite",store=>store.delete("session"));}
   catch(e){ui.downloadStatus.textContent="Could not clear browser storage. Try again.";return;}
