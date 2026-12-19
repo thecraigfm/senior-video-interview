@@ -14,6 +14,7 @@ const QUESTIONS = [
 ];
 
 const MAX_SECONDS = 5 * 60;
+const test480 = new URLSearchParams(location.search).get('quality') === '480';
 const el = (id) => document.getElementById(id);
 const ui = {
   interviewCard: el("interviewCard"), finishCard: el("finishCard"), questionNumber: el("questionNumber"),
@@ -73,7 +74,7 @@ function stopMeter(){
   audioContext?.close().catch(()=>{});audioContext=undefined;meterSource=undefined;meterAnalyser=undefined;
   el("micMeter").value=0;el("micStatus").textContent="Microphone off";
 }
-const storageKey = "senior-video-interview-v2";
+const storageKey = test480 ? "senior-video-interview-test480" : "senior-video-interview-v2";
 function openStorage() {
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open(storageKey,1);
@@ -185,7 +186,7 @@ async function enableCamera() {
   }
   prepareMeter();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: test480 ? 854 : 1280, ...(test480 ? {max:854} : {}) }, height: { ideal: test480 ? 480 : 720, ...(test480 ? {max:480} : {}) } }, audio: true });
     ui.liveVideo.srcObject = stream;
     startMeter();
     stream.getTracks().forEach(track=>track.addEventListener("ended",()=>{
@@ -221,7 +222,7 @@ function startRecording() {
   ui.playbackVideo.load();
   chunks = [];
   const mimeType = chooseMimeType();
-  const options = mimeType ? { mimeType, videoBitsPerSecond: 1100000, audioBitsPerSecond: 64000 } : undefined;
+  const options = mimeType ? { mimeType, videoBitsPerSecond: test480 ? 650000 : 1100000, audioBitsPerSecond: 64000 } : undefined;
   try {
     recorder = new MediaRecorder(stream, options);
   } catch (_) {
@@ -387,4 +388,5 @@ el("downloadAnswer").addEventListener("click",()=>{
 });
 
 window.addEventListener("beforeunload", (event) => { if (answers.size > 0 && !hasDownloaded) { event.preventDefault(); event.returnValue = ""; } });
+if(test480){const note=document.createElement("p");note.className="eyebrow";note.textContent="480p quality test · separate test session";document.querySelector("header").append(note);}
 restore();
