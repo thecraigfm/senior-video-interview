@@ -35,7 +35,7 @@ let startedAt;
 let answers = new Map();
 let fileExtension = "webm";
 let hasDownloaded = false;
-let db, busy = false, recordingFailed = false;
+let db, busy = false, recordingFailed = false, cameraPending = false;
 let audioContext, meterFrame;
 let meterSource, meterAnalyser;
 function prepareMeter(){
@@ -177,12 +177,14 @@ function chooseMimeType() {
 
 async function enableCamera() {
   if(busy || stream)return;
+  if(cameraPending)return;
   ui.enable.disabled=true;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     ui.enable.disabled=false;
     setStatus("This browser does not support in-browser video recording. Please use a current version of Chrome, Edge, Firefox, or Safari.");
     return;
   }
+  cameraPending=true;
   prepareMeter();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
@@ -202,7 +204,7 @@ async function enableCamera() {
     stopMeter();
     ui.enable.disabled=false;
     setStatus("Camera or microphone access was not granted. Check your browser permissions and try again.");
-  }
+  } finally { cameraPending=false; }
 }
 
 function updateTimer() {
@@ -212,7 +214,7 @@ function updateTimer() {
 }
 
 function startRecording() {
-  if (!stream || busy || recorder?.state === "recording") return;
+  if (!stream || busy || cameraPending || recorder?.state === "recording") return;
   recordingFailed=false;
   if (currentUrl) URL.revokeObjectURL(currentUrl);
   currentUrl = undefined;
@@ -261,6 +263,7 @@ function stopRecording(hitLimit = false) {
 }
 
 function rerecord() {
+  if(busy || cameraPending || recorder?.state==="recording")return;
   // Retain the accepted answer until a replacement is kept.
   hasDownloaded = false;
   currentBlob = undefined;
@@ -279,7 +282,7 @@ function fileName(index, blob) {
 }
 
 async function keepAnswer() {
-  if (!currentBlob || busy) return;
+  if (!currentBlob || busy || cameraPending || recorder?.state === "recording") return;
   busy=true; ui.keep.disabled=true; ui.start.disabled=true; ui.rerecord.disabled=true;
   answers.set(current,{blob:currentBlob,fileName:fileName(current,currentBlob)});
   hasDownloaded=false;
@@ -329,6 +332,7 @@ async function createZip(entries) {
 }
 
 async function downloadInterview() {
+  if(busy)return;
   ui.download.disabled = true;
   ui.downloadStatus.textContent = "Preparing your ZIP file. Larger recordings can take a moment…";
   try {
@@ -349,7 +353,7 @@ async function downloadInterview() {
   } finally { ui.download.disabled = false; }
 }
 
-function canNavigate(){return !busy && recorder?.state!=="recording";}
+function canNavigate(){return !busy && !cameraPending && (!recorder || recorder.state==="inactive");}
 el("openSavedQuestion")?.addEventListener("click",()=>{
   if(!canNavigate()){setStatus("Finish recording or saving before reviewing another answer.");return;}
   const i=Number(el("savedQuestion").value);
@@ -374,13 +378,43 @@ ui.review.addEventListener("click", () => {
   const choice=Number(el("reviewQuestion").value)-1;
   current=choice; ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();ui.questionText.focus();
 });
-el("clearInterview").addEventListener("click",async()=>{
-  if(busy || ui.download.disabled)return;
-  if(!confirm("Delete all saved recordings from this browser? Confirm your ZIP is saved first."))return;
-  try{if(db)await storage("readwrite",store=>store.delete("session"));}
-  catch(e){ui.downloadStatus.textContent="Could not clear browser storage. Try again.";return;}
-  answers.clear();showPlayback();hasDownloaded=false;current=0;ui.finishCard.hidden=true;ui.interviewCard.hidden=false;updateQuestion();
-});
+async function resetInterview(){
+  const message = ui.finishCard.hidden ? ui.status : ui.downloadStatus;
+  if(!canNavigate() || ui.download.disabled){
+    message.textContent="Finish recording, saving, enabling the camera, or downloading before resetting.";
+    return;
+  }
+  const warning = "Start over? This permanently deletes all saved answers and any unkept recording for this interview in this browser. This cannot be undone. Previously downloaded files are not affected.";
+  if(!confirm(warning))return;
+  busy=true;
+  const reset=el("resetInterview");
+  if(reset)reset.disabled=true;
+  el("clearInterview").disabled=true;
+  try{
+    // Do not report a successful reset if persistent storage cannot be cleared.
+    if(!db)db=await openStorage();
+    await storage("readwrite",store=>store.delete("session"));
+    const remaining=await storage("readonly",store=>store.get("session"));
+    if(remaining!==undefined)throw Error("Saved session remains");
+    clearInterval(timerId);
+    releaseCamera();
+    answers.clear();showPlayback();chunks=[];recorder=undefined;
+    hasDownloaded=false;current=0;
+    ui.finishCard.hidden=true;ui.interviewCard.hidden=false;
+    ui.downloadStatus.textContent="";
+    updateQuestion();
+    setStatus("Interview reset. All saved answers cleared. Enable your camera to start again.");
+    ui.enable.focus();
+  }catch(error){
+    message.textContent="Could not verify that saved recordings were cleared. Your current answers have been retained. Try again before leaving a shared computer.";
+  }finally{
+    busy=false;
+    if(reset)reset.disabled=false;
+    el("clearInterview").disabled=false;
+  }
+}
+el("resetInterview")?.addEventListener("click",resetInterview);
+el("clearInterview").addEventListener("click",resetInterview);
 el("downloadAnswer").addEventListener("click",()=>{
   const answer=answers.get(Number(el("reviewQuestion").value)-1);if(!answer)return;
   const url=URL.createObjectURL(answer.blob),link=document.createElement("a");link.href=url;link.download=answer.fileName;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
